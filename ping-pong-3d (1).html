@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Ping Pong 3D</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #07070f; font-family: 'Segoe UI', system-ui, sans-serif; touch-action: none; user-select: none; }
+  #canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    padding: env(safe-area-inset-top, 14px) 20px 14px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.6) 0%, transparent 100%);
+  }
+  .score-box { text-align: center; min-width: 72px; }
+  .score-label { font-size: 10px; letter-spacing: 3px; text-transform: uppercase; color: rgba(255,255,255,0.38); }
+  .score-val { font-size: 52px; font-weight: 800; line-height: 1; }
+  #p-score .score-val { color: #60d4fa; text-shadow: 0 0 28px rgba(96,212,250,0.55); }
+  #c-score .score-val { color: #f472b6; text-shadow: 0 0 28px rgba(244,114,182,0.55); }
+  .sep { font-size: 22px; color: rgba(255,255,255,0.12); }
+
+  #flash {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; opacity: 0; transition: opacity 0.18s;
+  }
+  #flash.show { opacity: 1; }
+  #flash-text {
+    font-size: clamp(22px, 7vw, 34px); font-weight: 900; letter-spacing: 4px;
+    text-transform: uppercase; color: #fff;
+    text-shadow: 0 0 40px rgba(255,255,255,0.4);
+    padding: 14px 30px; border-radius: 16px;
+    background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.1);
+    backdrop-filter: blur(6px);
+  }
+
+  #controls {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    padding: 10px 28px env(safe-area-inset-bottom, 18px);
+    display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 100%);
+    pointer-events: none;
+  }
+
+  #joystick-wrap {
+    pointer-events: all; position: relative;
+    width: 136px; height: 136px; flex-shrink: 0;
+  }
+  #joystick-base {
+    width: 136px; height: 136px; border-radius: 50%;
+    background: rgba(255,255,255,0.03);
+    border: 1.5px solid rgba(255,255,255,0.1);
+    position: absolute; inset: 0;
+  }
+  /* direction ticks */
+  #joystick-base::before, #joystick-base::after {
+    content: ''; position: absolute;
+    background: rgba(255,255,255,0.12);
+  }
+  #joystick-base::before { width: 1px; height: 100%; left: 50%; transform: translateX(-50%); }
+  #joystick-base::after  { height: 1px; width: 100%; top: 50%; transform: translateY(-50%); }
+  #joystick-knob {
+    width: 58px; height: 58px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 32%, rgba(255,255,255,0.3), rgba(96,212,250,0.55));
+    border: 1.5px solid rgba(96,212,250,0.75);
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    box-shadow: 0 0 18px rgba(96,212,250,0.25);
+    transition: box-shadow 0.12s;
+  }
+  #joystick-knob.active { box-shadow: 0 0 32px rgba(96,212,250,0.65); }
+
+  #serve-btn {
+    pointer-events: all;
+    padding: 20px 38px; border-radius: 60px;
+    border: 1.5px solid rgba(96,212,250,0.5);
+    background: rgba(96,212,250,0.1);
+    color: #60d4fa; font-size: 17px; font-weight: 700;
+    letter-spacing: 3px; text-transform: uppercase;
+    cursor: pointer; backdrop-filter: blur(8px);
+    min-width: 148px; text-align: center;
+    transition: transform 0.1s, background 0.1s, opacity 0.2s;
+  }
+  #serve-btn:active { transform: scale(0.93); background: rgba(96,212,250,0.22); }
+  #serve-btn.hidden { opacity: 0; pointer-events: none; transform: scale(0.88); }
+
+  #win-screen {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.82);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    pointer-events: none; opacity: 0; transition: opacity 0.35s; backdrop-filter: blur(5px);
+  }
+  #win-screen.show { opacity: 1; pointer-events: all; }
+  #win-title { font-size: clamp(30px, 10vw, 54px); font-weight: 900; letter-spacing: 4px; color: #fff; }
+  #win-sub { font-size: 14px; color: rgba(255,255,255,0.4); letter-spacing: 3px; text-transform: uppercase; }
+  #restart-btn {
+    margin-top: 8px; padding: 18px 52px; border-radius: 60px;
+    border: 1.5px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.08);
+    color: #fff; font-size: 16px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
+    cursor: pointer; transition: background 0.12s;
+  }
+  #restart-btn:active { background: rgba(255,255,255,0.18); }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="hud">
+  <div class="score-box" id="c-score">
+    <div class="score-label">CPU</div>
+    <div class="score-val" id="cpu-val">0</div>
+  </div>
+  <div class="sep">·</div>
+  <div class="score-box" id="p-score">
+    <div class="score-label">YOU</div>
+    <div class="score-val" id="player-val">0</div>
+  </div>
+</div>
+
+<div id="flash"><div id="flash-text"></div></div>
+
+<div id="controls">
+  <div id="joystick-wrap">
+    <div id="joystick-base"></div>
+    <div id="joystick-knob" id="jKnob"></div>
+  </div>
+  <button id="serve-btn">SERVE</button>
+</div>
+
+<div id="win-screen">
+  <div id="win-title"></div>
+  <div id="win-sub">First to 7 wins</div>
+  <button id="restart-btn">PLAY AGAIN</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ======== RENDERER ========
+const canvas = document.getElementById('canvas');
+let W = window.innerWidth, H = window.innerHeight;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(W, H);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// ======== SCENE ========
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x07070f);
+scene.fog = new THREE.FogExp2(0x07070f, 0.032);
+
+const camera = new THREE.PerspectiveCamera(65, W / H, 0.1, 100);
+const camBase = new THREE.Vector3(0, 9.5, 12);
+camera.position.copy(camBase);
+camera.lookAt(0, 0, 1);
+
+function refreshCamera() {
+  W = window.innerWidth; H = window.innerHeight;
+  const portrait = H > W;
+  camera.fov = portrait ? 74 : 62;
+  camBase.set(0, portrait ? 10 : 8, portrait ? 11.5 : 13.5);
+  camera.position.copy(camBase);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+  camera.lookAt(0, 0, 1);
+  renderer.setSize(W, H);
+}
+refreshCamera();
+
+// ======== LIGHTS ========
+scene.add(new THREE.AmbientLight(0x1a2060, 2.2));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(2, 12, 6); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = sun.shadow.camera.bottom = -8;
+sun.shadow.camera.right = sun.shadow.camera.top = 8;
+sun.shadow.camera.far = 30;
+scene.add(sun);
+const blueL = new THREE.PointLight(0x2288ff, 3.2, 15); blueL.position.set(-5, 5, 5); scene.add(blueL);
+const pinkL = new THREE.PointLight(0xff1166, 3.2, 15); pinkL.position.set(5, 5, -5); scene.add(pinkL);
+
+// ======== TABLE ========
+const TW = 5.6, TD = 10;
+const tableMat = new THREE.MeshStandardMaterial({ color: 0x1b4d32, roughness: 0.28, metalness: 0.06 });
+const tableTop = new THREE.Mesh(new THREE.BoxGeometry(TW, 0.18, TD), tableMat);
+tableTop.receiveShadow = true; tableTop.position.y = -0.09;
+scene.add(tableTop);
+
+const frameMat = new THREE.MeshStandardMaterial({ color: 0x6a3d18, roughness: 0.65 });
+const edges = [
+  [TW + 0.08, 0.14, 0.1, 0, -TD/2, 0],
+  [TW + 0.08, 0.14, 0.1, 0,  TD/2, 0],
+  [0.1, 0.14, TD + 0.08, -TW/2, 0, 0],
+  [0.1, 0.14, TD + 0.08,  TW/2, 0, 0],
+];
+edges.forEach(([w,h,d,x,z]) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), frameMat);
+  m.position.set(x, 0.04, z); scene.add(m);
+});
+
+function ln(x1,z1,x2,z2,c) {
+  const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1,0.11,z1),new THREE.Vector3(x2,0.11,z2)]);
+  scene.add(new THREE.Line(g, new THREE.LineBasicMaterial({color:c})));
+}
+ln(-TW/2,0,TW/2,0,0x55ffbb); ln(-TW/2,-TD/2,TW/2,-TD/2,0x2a6040);
+ln(-TW/2,TD/2,TW/2,TD/2,0x2a6040); ln(-TW/2,-TD/2,-TW/2,TD/2,0x2a6040);
+ln(TW/2,-TD/2,TW/2,TD/2,0x2a6040); ln(0,-TD/2,0,TD/2,0x1a3f28);
+
+const net = new THREE.Mesh(new THREE.BoxGeometry(TW,0.3,0.06),
+  new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,opacity:0.55,roughness:1}));
+net.position.set(0,0.24,0); scene.add(net);
+[-TW/2,TW/2].forEach(x=>{
+  const p=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,0.45,8),
+    new THREE.MeshStandardMaterial({color:0xaaaaaa,metalness:0.85}));
+  p.position.set(x,0.23,0); scene.add(p);
+});
+
+const legMat2 = new THREE.MeshStandardMaterial({color:0x444444,metalness:0.5});
+[[-TW/2+0.18,-TD/2+0.18],[TW/2-0.18,-TD/2+0.18],[-TW/2+0.18,TD/2-0.18],[TW/2-0.18,TD/2-0.18]].forEach(([lx,lz])=>{
+  const leg=new THREE.Mesh(new THREE.BoxGeometry(0.12,2.4,0.12),legMat2);
+  leg.position.set(lx,-1.28,lz); scene.add(leg);
+});
+
+// ======== PADDLES ========
+function mkPaddle(fc, ec) {
+  const g = new THREE.Group();
+  const face = new THREE.Mesh(new THREE.CylinderGeometry(0.68,0.68,0.1,36),
+    new THREE.MeshStandardMaterial({color:fc,roughness:0.24,metalness:0.15,emissive:ec,emissiveIntensity:0.45}));
+  face.rotation.x = Math.PI/2; face.castShadow = true; g.add(face);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.68,0.046,8,36),
+    new THREE.MeshStandardMaterial({color:0x1a1a1a,metalness:0.5}));
+  rim.rotation.x = Math.PI/2; g.add(rim);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.11,0.09,1.1,16),
+    new THREE.MeshStandardMaterial({color:0x7a4e28,roughness:0.75}));
+  handle.position.set(0,0,0.9); handle.rotation.x=Math.PI/2; handle.castShadow=true; g.add(handle);
+  for(let i=0;i<4;i++){
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(0.115,0.016,6,12),
+      new THREE.MeshStandardMaterial({color:0x1a1a1a}));
+    ring.position.set(0,0,0.56+i*0.14); ring.rotation.x=Math.PI/2; g.add(ring);
+  }
+  return g;
+}
+const playerPaddle = mkPaddle(0x1a78ff, 0x003ecc);
+playerPaddle.position.set(0,0.28,7); scene.add(playerPaddle);
+const cpuPaddle = mkPaddle(0xff1a55, 0xcc0030);
+cpuPaddle.position.set(0,0.28,-7); scene.add(cpuPaddle);
+
+// ======== BALL ========
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(0.2,24,24),
+  new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.07,emissive:0xffeecc,emissiveIntensity:0.5}));
+ball.castShadow = true; scene.add(ball);
+const bShad = new THREE.Mesh(
+  new THREE.CircleGeometry(0.22,20),
+  new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.38}));
+bShad.rotation.x = -Math.PI/2; bShad.position.y = 0.012; scene.add(bShad);
+
+// ======== STARS ========
+const sp=[];
+for(let i=0;i<700;i++) sp.push((Math.random()-.5)*90,(Math.random()-.5)*90,(Math.random()-.5)*90);
+const sg=new THREE.BufferGeometry();
+sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:0.07,transparent:true,opacity:0.42})));
+
+// ======== PARTICLES ========
+const parts=[];
+function spawnHit(pos,col){
+  for(let i=0;i<9;i++){
+    const m=new THREE.Mesh(new THREE.SphereGeometry(0.055,5,5),
+      new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:1}));
+    m.position.copy(pos); scene.add(m);
+    parts.push({mesh:m,vel:new THREE.Vector3((Math.random()-.5)*5,Math.random()*4.5+1,(Math.random()-.5)*5),life:1});
+  }
+}
+
+// ======== GAME STATE ========
+const MAXX=2.55, MINZ_P=3.2, MAXZ_P=8.4;
+const NET_H=0.36, GRAVITY=-10.5, WIN=7;
+let state='idle', playerScore=0, cpuScore=0;
+const bPos=new THREE.Vector3(0,1.2,6), bVel=new THREE.Vector3();
+let lastHit='';
+
+function resetBall(){ bPos.set(0,1.2,6); bVel.set(0,0,0); ball.position.copy(bPos); }
+
+function showFlash(txt){
+  const el=document.getElementById('flash');
+  document.getElementById('flash-text').textContent=txt;
+  el.classList.add('show'); setTimeout(()=>el.classList.remove('show'),1100);
+}
+function updateHUD(){
+  document.getElementById('player-val').textContent=playerScore;
+  document.getElementById('cpu-val').textContent=cpuScore;
+}
+function checkWin(){
+  if(playerScore>=WIN||cpuScore>=WIN){
+    state='win';
+    document.getElementById('win-title').textContent=playerScore>=WIN?'🏆 YOU WIN!':'CPU WINS';
+    document.getElementById('win-screen').classList.add('show');
+  }
+}
+
+document.getElementById('restart-btn').addEventListener('click',()=>{
+  playerScore=0; cpuScore=0; updateHUD();
+  document.getElementById('win-screen').classList.remove('show');
+  resetBall(); state='idle';
+  document.getElementById('serve-btn').classList.remove('hidden');
+});
+
+// ======== JOYSTICK ========
+const jWrap=document.getElementById('joystick-wrap');
+const jKnob=document.getElementById('joystick-knob');
+const JR=40;
+let jActive=false, jTouchId=-1, jDx=0, jDz=0;
+
+function jMove(cx,cy){
+  const r=jWrap.getBoundingClientRect();
+  const ox=cx-(r.left+r.width/2), oy=cy-(r.top+r.height/2);
+  const d=Math.sqrt(ox*ox+oy*oy);
+  const nx=d>JR?ox/d*JR:ox, ny=d>JR?oy/d*JR:oy;
+  jKnob.style.cssText=`width:58px;height:58px;border-radius:50%;position:absolute;background:radial-gradient(circle at 38% 32%,rgba(255,255,255,0.3),rgba(96,212,250,0.55));border:1.5px solid rgba(96,212,250,0.75);box-shadow:0 0 32px rgba(96,212,250,0.65);left:${r.width/2+nx}px;top:${r.height/2+ny}px;transform:translate(-50%,-50%);`;
+  jDx=nx/JR; jDz=ny/JR;
+}
+function jReset(){
+  jActive=false; jTouchId=-1; jDx=0; jDz=0;
+  jKnob.style.cssText='width:58px;height:58px;border-radius:50%;position:absolute;background:radial-gradient(circle at 38% 32%,rgba(255,255,255,0.3),rgba(96,212,250,0.55));border:1.5px solid rgba(96,212,250,0.75);box-shadow:0 0 18px rgba(96,212,250,0.25);top:50%;left:50%;transform:translate(-50%,-50%);';
+}
+
+jWrap.addEventListener('touchstart',e=>{
+  e.preventDefault(); if(jActive) return;
+  jActive=true; jTouchId=e.changedTouches[0].identifier;
+  jKnob.classList.add('active'); jMove(e.changedTouches[0].clientX,e.changedTouches[0].clientY);
+},{passive:false});
+document.addEventListener('touchmove',e=>{
+  for(const t of e.changedTouches) if(t.identifier===jTouchId){ jMove(t.clientX,t.clientY); break; }
+},{passive:true});
+document.addEventListener('touchend',e=>{
+  for(const t of e.changedTouches) if(t.identifier===jTouchId){ jReset(); break; }
+});
+
+// Mouse fallback
+let mDown=false;
+jWrap.addEventListener('mousedown',e=>{ mDown=true; jActive=true; jMove(e.clientX,e.clientY); });
+document.addEventListener('mousemove',e=>{ if(mDown){ jMove(e.clientX,e.clientY); } });
+document.addEventListener('mouseup',()=>{ mDown=false; jReset(); });
+
+// ======== SERVE ========
+document.getElementById('serve-btn').addEventListener('click',()=>{
+  if(state!=='idle') return;
+  state='playing';
+  document.getElementById('serve-btn').classList.add('hidden');
+  bPos.set(playerPaddle.position.x,1.1,playerPaddle.position.z-0.4);
+  bVel.set((Math.random()-.5)*2.5,5.9,-9.8);
+});
+
+// ======== SMART CPU AI ========
+// Difficulty ramps up as CPU falls behind (adaptive)
+// Uses physics prediction to intercept ball landing position
+// Adds deliberate shot placement — aims for corners
+// Has a "reaction delay" buffer so it feels beatable
+
+let cpuTargetX = 0;       // where CPU is trying to move
+let cpuPredictedX = 0;    // physics-predicted landing X
+let cpuReactionTimer = 0; // delay before CPU reacts to new trajectory
+let cpuAimX = 0;          // where CPU intends to aim its return shot
+let cpuMissChance = 0;    // probability of intentional miss (0 = perfect)
+
+// Simulate ball trajectory to find where it will reach CPU's Z depth
+function predictLandingX() {
+  // Clone current ball state and simulate forward
+  let px = bPos.x, py = bPos.y, pz = bPos.z;
+  let vx = bVel.x, vy = bVel.y, vz = bVel.z;
+  const simDt = 0.016;
+  const maxSteps = 300;
+  for (let i = 0; i < maxSteps; i++) {
+    vy += GRAVITY * simDt;
+    px += vx * simDt; py += vy * simDt; pz += vz * simDt;
+    // Wall bounce
+    if (Math.abs(px) > MAXX) { px = Math.sign(px) * MAXX; vx *= -0.72; }
+    // Table bounce
+    if (py <= 0.2 && vy < 0) { py = 0.2; vy *= -0.66; }
+    // Reached CPU's end
+    if (pz <= -6.5) return px;
+    // Ball going wrong way — give up early
+    if (pz > 0 && vz > 0) return null;
+  }
+  return null;
+}
+
+function cpuAI(dt) {
+  // Difficulty scaling: CPU gets faster & more accurate when losing
+  const gap = playerScore - cpuScore; // positive = CPU losing
+  const baseSpeed = 5.8;
+  const diffBoost = Math.max(0, gap) * 0.35; // up to +1.4 speed when 4 down
+  const cpuSpeed = Math.min(baseSpeed + diffBoost, 8.5);
+  cpuMissChance = Math.max(0, 0.18 - gap * 0.04); // near 0 when losing badly
+
+  // Only care when ball is heading toward CPU
+  if (bVel.z < 0) {
+    cpuReactionTimer -= dt;
+    if (cpuReactionTimer <= 0) {
+      // React: predict landing, add a small human-like error
+      const predicted = predictLandingX();
+      if (predicted !== null) {
+        const error = (Math.random() - 0.5) * (0.5 - diffBoost * 0.1); // less error when boosted
+        cpuPredictedX = Math.max(-MAXX, Math.min(MAXX, predicted + error));
+      }
+      // Aim shot: target the corner opposite to where player is
+      const playerX = playerPaddle.position.x;
+      cpuAimX = playerX > 0 ? -MAXX * 0.8 : MAXX * 0.8; // aim away from player
+      cpuReactionTimer = 0.06 + Math.random() * 0.08; // ~60-140ms reaction delay
+    }
+    cpuTargetX = cpuPredictedX;
+  } else {
+    // Ball going toward player — return to center with slight anticipation lean
+    const returnBias = cpuAimX * 0.2;
+    cpuTargetX += (returnBias - cpuTargetX) * 0.05;
+  }
+
+  cpuTargetX = Math.max(-MAXX, Math.min(MAXX, cpuTargetX));
+  const dx = cpuTargetX - cpuPaddle.position.x;
+  const move = Math.sign(dx) * Math.min(Math.abs(dx), cpuSpeed * dt);
+  cpuPaddle.position.x += move;
+}
+
+// Override tryHit for CPU to add aimed shots
+function cpuHitOverride() {
+  const dx = bPos.x - cpuPaddle.position.x, dz = bPos.z - cpuPaddle.position.z;
+  if (Math.sqrt(dx * dx + dz * dz) < 0.82 && bPos.y < 0.76 && bPos.y > -0.1 && lastHit !== 'cpu') {
+    // Intentional miss when CPU is winning comfortably
+    if (Math.random() < cpuMissChance) return; // CPU "mishits" — makes it beatable
+
+    lastHit = 'cpu';
+    const spd = Math.max(Math.sqrt(bVel.x ** 2 + bVel.z ** 2) * 1.07, 7.8);
+    // Aim toward chosen corner, not just reflect
+    const aimBias = cpuAimX * 1.8;
+    bVel.x = dx * 1.8 + aimBias + (Math.random() - 0.5) * 0.6;
+    bVel.z = spd; // toward player
+    bVel.y = 4.0 + Math.random() * 1.6;
+    bPos.y = 0.55;
+    spawnHit(bPos.clone(), 0xf472b6);
+    cpuPaddle.scale.set(1.14, 0.82, 1.14); setTimeout(() => cpuPaddle.scale.set(1, 1, 1), 110);
+  }
+}
+
+// ======== HIT DETECTION ========
+function tryHit(paddle,side){
+  const dx=bPos.x-paddle.position.x, dz=bPos.z-paddle.position.z;
+  if(Math.sqrt(dx*dx+dz*dz)<0.82 && bPos.y<0.76 && bPos.y>-0.1 && lastHit!==side){
+    lastHit=side;
+    const spd=Math.max(Math.sqrt(bVel.x**2+bVel.z**2)*1.07,7.8);
+    bVel.x=dx*2.9+(Math.random()-.5)*1.8;
+    bVel.z=side==='player'?-spd:spd;
+    bVel.y=4.3+Math.random()*1.8;
+    bPos.y=0.55;
+    spawnHit(bPos.clone(),side==='player'?0x60d4fa:0xf472b6);
+    const p=side==='player'?playerPaddle:cpuPaddle;
+    p.scale.set(1.14,0.82,1.14); setTimeout(()=>p.scale.set(1,1,1),110);
+  }
+}
+
+// ======== UPDATE ========
+const PSPD=7;
+let lastT=0;
+function update(dt){
+  if(state!=='playing') return;
+
+  // Paddle move from joystick
+  if(jActive||mDown){
+    playerPaddle.position.x=Math.max(-MAXX,Math.min(MAXX,playerPaddle.position.x+jDx*PSPD*dt));
+    playerPaddle.position.z=Math.max(MINZ_P,Math.min(MAXZ_P,playerPaddle.position.z+jDz*PSPD*dt));
+  }
+
+  bVel.y+=GRAVITY*dt;
+  bPos.x+=bVel.x*dt; bPos.y+=bVel.y*dt; bPos.z+=bVel.z*dt;
+
+  if(Math.abs(bPos.x)>MAXX+0.04){ bPos.x=Math.sign(bPos.x)*(MAXX+0.04); bVel.x*=-0.72; }
+  if(bPos.y<=0.2&&bVel.y<0){ bPos.y=0.2; bVel.y*=-0.66; bVel.x+=(Math.random()-.5)*0.22; lastHit=''; }
+  if(Math.abs(bPos.z)<0.3&&bPos.y<NET_H&&bPos.y>0.04){ bVel.z*=-0.52; bVel.y=Math.abs(bVel.y)*0.4+1.4; bPos.z=Math.sign(bPos.z||1)*0.32; }
+
+  cpuAI(dt);
+  if(bVel.z>0) tryHit(playerPaddle,'player');
+  if(bVel.z<0) cpuHitOverride();
+
+  if(bPos.z>10.6){ cpuScore++; updateHUD(); showFlash('CPU POINT'); state='point'; setTimeout(()=>{ resetBall(); state='idle'; document.getElementById('serve-btn').classList.remove('hidden'); checkWin(); },1400); }
+  if(bPos.z<-10.6){ playerScore++; updateHUD(); showFlash('YOUR POINT! 🎉'); state='point'; setTimeout(()=>{ resetBall(); state='idle'; document.getElementById('serve-btn').classList.remove('hidden'); checkWin(); },1400); }
+
+  ball.position.copy(bPos);
+  ball.rotation.x+=bVel.z*dt*2; ball.rotation.z-=bVel.x*dt*2;
+  const sh=Math.max(0.14,1-bPos.y*0.2);
+  bShad.position.set(bPos.x,0.013,bPos.z); bShad.scale.setScalar(sh);
+  bShad.material.opacity=Math.max(0,0.4-bPos.y*0.042);
+}
+
+// ======== ANIMATE ========
+function animate(t){
+  requestAnimationFrame(animate);
+  const dt=Math.min((t-lastT)/1000,0.05); lastT=t;
+  update(dt);
+
+  for(let i=parts.length-1;i>=0;i--){
+    const p=parts[i];
+    p.vel.y+=GRAVITY*dt;
+    p.mesh.position.addScaledVector(p.vel,dt);
+    p.life-=dt*1.9; p.mesh.material.opacity=Math.max(0,p.life);
+    if(p.life<=0){ scene.remove(p.mesh); parts.splice(i,1); }
+  }
+
+  const ts=t*0.001;
+  if(state==='idle') playerPaddle.position.y=0.28+Math.sin(ts*2)*0.04;
+  cpuPaddle.rotation.z=Math.sin(ts*1.2)*0.04;
+  if(state==='playing') camera.position.x+=(bPos.x*0.12-camera.position.x)*0.04;
+  blueL.intensity=2.6+Math.sin(ts*1.6)*0.8;
+  pinkL.intensity=2.6+Math.cos(ts*1.1)*0.8;
+
+  renderer.render(scene,camera);
+}
+
+resetBall();
+requestAnimationFrame(animate);
+window.addEventListener('resize',refreshCamera);
+</script>
+</body>
+</html>
